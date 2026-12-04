@@ -218,22 +218,58 @@ function renderSettings() {
   }
 }
 
+function logTime(at) {
+  const date = new Date(at);
+  if (!Number.isFinite(date.valueOf())) return node('span');
+  const stamp = node('time', '', time.format(date));
+  stamp.dateTime = date.toISOString();
+  return stamp;
+}
+
 function renderLogs() {
-  const list = $('#log-list');
+  const history = $('#recovery-log');
+  const recoveries = model.recoveries ?? [];
   const failures = model.failures ?? [];
-  $('#clear-log').disabled = !failures.length;
-  const rows = failures.map(({ at, title }) => {
+  $('#clear-log').disabled = !failures.length && !recoveries.length;
+
+  const open = new Set([...history.querySelectorAll('details[open]')].map((item) => item.dataset.recovery));
+  const results = { online: '已连通', retrying: '重试中', paused: '已暂停', stopped: '已停止' };
+  history.replaceChildren(node('h2', 'log-heading', '自动连接记录'));
+  if (!recoveries.length) history.append(node('div', 'empty', '暂无自动连接记录。'));
+  for (const run of recoveries) {
+    const detail = node('details', 'recovery-entry');
+    detail.dataset.recovery = run.id;
+    const summary = node('summary', 'log-line');
+    summary.append(node('strong', '', `${results[run.status]} · 重试 ${run.retryCount} 次`), logTime(run.updatedAt));
+    const attempts = node('ol', 'recovery-attempts');
+    const showAttempts = () => {
+      if (!detail.open || attempts.childElementCount) return;
+      run.attempts.forEach(({ at, problems, online }, number) => {
+        const row = node('li', 'recovery-attempt');
+        const heading = node('div', 'recovery-attempt-heading');
+        heading.append(node('strong', '', number === 0 ? '首次尝试' : `第 ${number} 次重试`), logTime(at));
+        row.append(heading);
+        for (const problem of problems) row.append(node('p', '', problem));
+        if (online) row.append(node('p', '', '已确认互联网连通。'));
+        attempts.append(row);
+      });
+    };
+    detail.append(summary, attempts);
+    detail.open = open.has(run.id);
+    detail.addEventListener('toggle', showAttempts);
+    showAttempts();
+    history.append(detail);
+  }
+  if (model.logError) history.prepend(node('div', 'log-line error', model.logError));
+
+  const list = $('#log-list');
+  list.replaceChildren(node('h2', 'log-heading', '失败记录'));
+  if (!failures.length) list.append(node('div', 'empty', '暂无失败记录。'));
+  for (const { at, title } of failures) {
     const row = node('div', 'log-line');
-    const date = new Date(at);
-    if (!Number.isFinite(date.valueOf())) return null;
-    const stamp = node('time', '', time.format(date));
-    stamp.dateTime = date.toISOString();
-    row.append(node('span', '', title), stamp);
-    return row;
-  }).filter(Boolean);
-  if (!rows.length) rows.push(node('div', 'empty', '暂无失败记录。'));
-  if (model.logError) rows.unshift(node('div', 'log-line error', model.logError));
-  list.replaceChildren(...rows);
+    row.append(node('span', '', title), logTime(at));
+    list.append(row);
+  }
 }
 
 function render() {
@@ -338,7 +374,7 @@ async function handleAction(action, id) {
     const path = await api.chooseDrcom();
     if (path) accountForm.elements.clientPath.value = path;
   }
-  if (action === 'clear-log') confirm('清空失败日志', '此设备的失败记录将被删除。', () => api.clearLog());
+  if (action === 'clear-log') confirm('清空连接日志', '此设备的自动连接和失败记录将被删除。', () => api.clearLog());
   if (action === 'new-group') await api.createPeerGroup();
   if (action === 'copy-code') { await api.copyPeerCode(); notify('配对码已复制。'); }
   if (action === 'leave-group') confirm('退出设备共享', '此设备将停止发送和接收设备状态。', () => api.leavePeerGroup());

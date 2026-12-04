@@ -7,6 +7,7 @@ import { SettingsStore } from './settings.mjs';
 import { Appearance } from './appearance.mjs';
 import { ConnectionController } from './connection.mjs';
 import { FailureLog } from './failure-log.mjs';
+import { RecoveryLog } from './recovery-log.mjs';
 import { campusNetwork } from './network.mjs';
 import { checkInternet } from './internet.mjs';
 import { createOfficialClientHandoff, findOfficialClient, hasWiredLink } from './drcom.mjs';
@@ -76,7 +77,8 @@ function createWindow() {
     backgroundColor: '#00000000',
     transparent: true,
     titleBarStyle: isMac ? 'hiddenInset' : 'hidden',
-    ...(!isMac && { frame: false }),
+    ...(isMac ? { vibrancy: 'under-window', visualEffectState: 'active' } :
+      { frame: false, ...(process.platform === 'win32' && { backgroundMaterial: 'acrylic' }) }),
     webPreferences: {
       preload,
       sandbox: true,
@@ -146,6 +148,7 @@ async function start() {
   const store = new SettingsStore(join(userData, 'profiles.json'), safeStorage);
   const appearance = new Appearance(userData);
   const failureLog = new FailureLog(join(userData, 'authentication-failures.json'));
+  const recoveryLog = new RecoveryLog(join(userData, 'automatic-connections.jsonl'));
   const peerFile = join(userData, 'lan-sharing.json');
   const savedPeers = await readFile(peerFile, 'utf8').then(JSON.parse).catch(() => ({}));
   const deviceId = /^[0-9a-f-]{36}$/i.test(savedPeers.id) ? savedPeers.id : randomUUID();
@@ -155,7 +158,7 @@ async function start() {
   await store.load();
   await appearance.load();
   let logError = null;
-  await failureLog.load().catch((error) => { logError = error.message; });
+  await Promise.all([failureLog.load(), recoveryLog.load()]).catch(() => { logError = '无法读取本地连接日志。'; });
   let startupIssue = null;
   const syncStartup = (enabled) => {
     try {
@@ -171,6 +174,7 @@ async function start() {
   const state = () => ({
     ...controller.view(),
     failures: failureLog.items,
+    recoveries: recoveryLog.runs,
     logError,
     startupIssue,
     platform: process.platform,
@@ -216,6 +220,9 @@ async function start() {
     reportFailure: (error, mode) => {
       void failureLog.record(error, mode).catch(() => { logError = '本地失败日志写入失败。'; }).finally(publish);
     },
+    reportRecovery: (event) => {
+      void recoveryLog.record(event).catch(() => { logError = '本地连接日志写入失败。'; }).finally(publish);
+    },
   });
 
   register('get-state', state);
@@ -247,6 +254,7 @@ async function start() {
       allowHiddenSSID: values?.allowHiddenSSID === true,
       retrySeconds: values?.retrySeconds,
       maxRetrySeconds: values?.maxRetrySeconds,
+      drcomPopupRestartCount: values?.drcomPopupRestartCount,
     };
     const changedStartup = next.launchAtLogin !== current.launchAtLogin;
     if (changedStartup) startupIssue = setStartup(next.launchAtLogin);
@@ -261,7 +269,7 @@ async function start() {
   register('disconnect', () => controller.disconnect());
   register('switch-account', (id) => controller.switchTo(id));
   register('clear-log', async () => {
-    await failureLog.clear();
+    await Promise.all([failureLog.clear(), recoveryLog.clear()]);
     logError = null;
     publish();
   });

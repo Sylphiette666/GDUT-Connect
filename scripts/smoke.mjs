@@ -24,8 +24,16 @@ try {
     }, encryptedFixture);
   }
   const window = await app.firstWindow();
+  await window.locator('.brand').getByText('GDUT Connect', { exact: true }).waitFor();
+  assert.equal((await window.locator('.brand').textContent()).trim(), 'GDUT Connect');
+  assert.match(await window.locator('.hero').evaluate((pane) => getComputedStyle(pane).backdropFilter), /blur/);
   await window.getByText('还没有保存的连接配置。').count();
   await window.getByRole('button', { name: '自动连接' }).click();
+  await window.getByText('若想达到开机自动连接校园网，请关闭所有VPN的开机自启动！', { exact: true }).waitFor();
+  const popupThreshold = window.locator('[name=drcomPopupRestartCount]');
+  assert.equal(await popupThreshold.inputValue(), '3');
+  if (process.platform === 'win32') await popupThreshold.fill('4');
+  else assert.equal(await popupThreshold.isVisible(), false);
   await window.locator('[name=launchAtLogin]').uncheck();
   await window.locator('[name=autoConnect]').uncheck();
   await window.locator('[name=retrySeconds]').fill('7');
@@ -44,6 +52,7 @@ try {
   assert.equal(snapshot.accounts[0].secret, undefined);
   assert.equal(snapshot.settings.retrySeconds, 7);
   assert.equal(snapshot.settings.retryLimit, undefined);
+  assert.equal(snapshot.settings.drcomPopupRestartCount, process.platform === 'win32' ? 4 : 3);
   assert.equal(snapshot.recovery.wireless.label, '测试校园账号');
   await window.getByRole('button', { name: '添加账号' }).click();
   await window.getByLabel('连接方式').selectOption('pppoe');
@@ -60,7 +69,8 @@ try {
   await window.getByRole('button', { name: '创建配对码' }).click();
   await window.getByRole('button', { name: '复制配对码' }).waitFor();
   assert.equal((await window.locator('#peer-code-display').textContent()).length, 43);
-  await window.getByRole('button', { name: '失败日志' }).click();
+  await window.getByRole('button', { name: '连接日志' }).click();
+  await window.getByText('暂无自动连接记录。').waitFor();
   await window.getByText('暂无失败记录。').waitFor();
   await app.evaluate(({ shell }) => {
     shell.openExternal = async (url) => { process.env.GDUT_SMOKE_VISITED = url; };

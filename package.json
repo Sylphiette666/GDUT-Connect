@@ -1,7 +1,7 @@
 {
   "name": "gdut-connect",
   "productName": "广工校园网助手",
-  "version": "1.1.0",
+  "version": "1.1.2",
   "description": "广东工业大学校园网认证、拨号与自助查询桌面助手",
   "author": "GDUT Connect",
   "private": true,

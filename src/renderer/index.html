@@ -18,7 +18,7 @@
   </div>
   <div class="layout">
     <aside class="sidebar">
-      <div class="brand"><img src="../../assets/app.png" alt=""><div><strong>广工校园网</strong><span>GDUT Connect</span></div></div>
+      <div class="brand"><img src="../../assets/app.png" alt=""><strong>GDUT Connect</strong></div>
       <nav aria-label="功能">
         <button data-page="overview" aria-current="page"><i data-icon="wifi"></i>连接概览</button>
         <button data-page="accounts"><i data-icon="user"></i>账号管理</button>
@@ -26,9 +26,9 @@
         <button data-page="devices"><i data-icon="devices"></i>设备状态</button>
         <button data-page="settings"><i data-icon="settings"></i>自动连接</button>
         <button data-page="appearance"><i data-icon="appearance"></i>外观</button>
-        <button data-page="logs"><i data-icon="log"></i>失败日志</button>
+        <button data-page="logs"><i data-icon="log"></i>连接日志</button>
       </nav>
-      <div class="sidebar-foot"><i data-icon="lock"></i>数据保存在此设备</div>
+      <div class="sidebar-foot"><i data-icon="lock"></i>设置和日志保存在本机</div>
     </aside>
     <main class="main">
       <section id="overview" class="page">
@@ -69,6 +69,13 @@
 
       <section id="campus-links" class="page" hidden>
         <header><div><h1>校园网服务</h1><p>广东工业大学的认证、缴费、下载和报障入口。</p></div></header>
+        <details class="glass campus-links-group legal-notice">
+          <summary><strong>软件使用声明</strong></summary>
+          <p>GDUT Connect 是个人独立开发的第三方工具。校名、客户端和平台名称用于识别所引用的服务或适用平台。</p>
+          <p>请使用学校分配给本人的账号，遵守学校的认证、设备和账号使用规定。遇到额外验证或访问限制时，按学校指引完成。</p>
+          <p>设置、凭据和日志由本机保存。学校无线网关通过 HTTP 接收认证信息，传输缺少加密和服务端身份验证，请仅在已确认的可信校园网上使用。联网探测只访问固定检测地址，不携带凭据。打开校方服务时，相关信息由对应服务处理。开启设备共享时，同一局域网内的配对设备会加密交换设备状态。</p>
+          <p>软件尽力辅助连接。联网情况由实际网络和设备决定，账号状态、余额和计费以学校记录为准。相关责任和救济适用法律规定。</p>
+        </details>
         <div id="campus-link-list"></div>
       </section>
 
@@ -87,8 +94,9 @@
         <header><div><h1>自动连接</h1><p>选择启动方式和遇到临时故障时的重试节奏。</p></div></header>
         <form id="settings-form">
           <article class="glass settings-group">
-            <label class="setting-line"><span><strong>开机自启动</strong><small>登录系统后在菜单栏或托盘运行</small></span><input type="checkbox" name="launchAtLogin" class="switch"></label>
+            <label class="setting-line"><span><strong>开机自启动</strong><small>登录系统后在菜单栏或托盘运行</small></span><input type="checkbox" name="launchAtLogin" class="switch" aria-describedby="vpn-startup-tip"></label>
             <p id="startup-issue" class="error" hidden></p>
+            <p class="startup-tip" id="vpn-startup-tip">若想达到开机自动连接校园网，请关闭所有VPN的开机自启动！</p>
             <label class="setting-line"><span><strong>离线时自动恢复</strong><small>检测到 gdut Wi-Fi 时认证。检测到有线连接时可启动 Dr.COM 或拨号。</small></span><input type="checkbox" name="autoConnect" class="switch"></label>
             <label class="setting-line"><span><strong>Wi-Fi 名称不可见时检查网关</strong><small>仅在确定身处可信校园网时开启，HTTP 无法验证网关身份</small></span><input type="checkbox" name="allowHiddenSSID" class="switch"></label>
           </article>
@@ -104,7 +112,11 @@
               <label>首次等待（秒）<input name="retrySeconds" type="number" min="1" max="300" required></label>
               <label>最长等待（秒）<input name="maxRetrySeconds" type="number" min="1" max="3600" required></label>
             </div>
-            <p>临时故障会持续重试，每次等待翻倍，直到达到最长间隔。账号密码被拒绝时暂停该配置。</p>
+            <p>临时故障会持续重试，等待时间逐步增加至最长间隔。</p>
+            <div class="drcom-retry-setting">
+              <label>Dr.COM 弹窗重启次数<input name="drcomPopupRestartCount" type="number" min="1" max="99" value="3" required aria-describedby="drcom-retry-tip"></label>
+              <p id="drcom-retry-tip">达到设定次数前，在当前客户端尝试重新拨号。达到次数或弹窗持续阻塞时重启 Dr.COM。</p>
+            </div>
           </article>
           <div class="settings-actions"><button class="button primary" type="submit">保存设置</button></div>
         </form>
@@ -127,7 +139,8 @@
       </section>
 
       <section id="logs" class="page" hidden>
-        <header><div><h1>失败日志</h1><p>认证和拨号失败会记录在此设备。</p></div><button id="clear-log" class="button soft" data-action="clear-log"><i data-icon="trash"></i>清空日志</button></header>
+        <header><div><h1>连接日志</h1><p>自动连接结果和每次重试的问题仅保存在此设备。</p></div><button id="clear-log" class="button soft" data-action="clear-log"><i data-icon="trash"></i>清空日志</button></header>
+        <div class="glass log-list" id="recovery-log"></div>
         <div class="glass log-list" id="log-list"></div>
       </section>
     </main>

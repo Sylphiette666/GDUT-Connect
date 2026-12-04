@@ -1,12 +1,12 @@
 # 广工校园网助手
 
-个人桌面和 Android 应用。已构建的安装包在 `dist/`。
+面向广东工业大学校园网的独立第三方工具，提供桌面和 Android 版本。已构建的安装包在 `dist/`。 [软件使用声明](DISCLAIMER.md)
 
 | 平台 | 安装包 | 使用方式 |
 | --- | --- | --- |
-| macOS 13 及以上 | `GDUTConnect-1.1.0-macOS.dmg` | 打开磁盘映像，将应用拖进「应用程序」。适用于 Apple 芯片和 Intel Mac。 |
-| Windows 10/11 | `GDUTConnect-1.1.0-Windows-x64.zip` / `GDUTConnect-1.1.0-Windows-arm64.zip` | 按处理器选包，完整解压至固定目录，运行 `GDUTConnect.exe`。 |
-| Android 8 及以上 | `GDUTConnect-1.1.0-Android.apk` | 使用系统安装器打开 APK，按系统提示允许此次安装。 |
+| macOS 13 及以上 | `GDUTConnect-1.1.2-macOS.dmg` | 打开磁盘映像，将应用拖进「应用程序」。适用于 Apple 芯片和 Intel Mac。 |
+| Windows 10/11 | `GDUTConnect-1.1.2-Windows-x64.zip` / `GDUTConnect-1.1.2-Windows-arm64.zip` | 按处理器选包，完整解压至固定目录，运行 `GDUTConnect.exe`。 |
+| Android 8 及以上 | `GDUTConnect-1.1.2-Android.apk` | 使用系统安装器打开 APK，按系统提示允许此次安装。 |
 
 macOS 包使用本机临时签名，Windows 便携包没有代码签名。Android 包使用本地发布密钥签名。
 macOS 首次安装或升级后，请打开应用一次。若系统弹出钥匙串授权，完成授权后再使用后台自动认证。
@@ -21,13 +21,15 @@ macOS 首次安装或升级后，请打开应用一次。若系统弹出钥匙�
 
 桌面端先确认互联网是否连通。离线时优先检查 gdut 无线，没有可用无线连接时再检查有线网口。认证完成后再次检查互联网，连通后回到监测。Android 使用系统对所连 gdut Wi-Fi 的验证结果，手机数据连接不会代替校园 Wi-Fi 的验证。
 
-在「自动连接」可以调整首次等待和最长等待。临时故障会持续重试。账号密码被拒绝或网关要求用户操作时暂停对应配置，可更新凭据后恢复。联网检查访问固定的 HTTPS 检测点，不携带凭据。失败日志保存在本机。 [Apple 联网检测说明](https://support.apple.com/en-us/101555)
+在「自动连接」可以调整首次等待和最长等待。临时故障会持续重试。识别到账号密码被拒绝或网关要求用户操作时暂停对应配置，可更新凭据后恢复。联网检查访问固定的 HTTPS 检测点，不携带凭据。连接日志保存在本机，每轮自动恢复会记录首次尝试、后续重试及各次遇到的问题，确认联网后显示总重试次数。 [Apple 联网检测说明](https://support.apple.com/en-us/101555)
 
 若系统隐藏了 Wi-Fi 名称，软件会等待确认。确认在可信校园网内后，可允许继续检查已知网关。HTTP 认证的服务端身份和传输内容无法加密验证。 [学校 Wi-Fi 指南](https://nic.gdut.edu.cn/info/1029/2396.htm)
 
 ## 有线拨号与余额
 
-macOS 和 Windows 可选「系统 PPPoE 拨号」，填入操作系统已保存的宽带连接名称。如果宿舍网口需要学校专用 Dr.COM 认证，可以添加「学校 Dr.COM 客户端」配置，并在官方窗口里开启记住密码和自动登录。助手仅在检测到有线网口且离线时启动 Dr.COM，随后持续检查互联网。认证提示、错密处理及再次拨号由官方客户端负责。学校提供的 Mac 客户端为 Intel 版，Apple 芯片 Mac 需使用 Rosetta。 [官方下载](https://selfmanager.gdut.edu.cn/Dr.COM/) · [厂商说明](https://doctorcom.com/detail/B3PpEdjN)
+macOS 和 Windows 可选「系统 PPPoE 拨号」，填入操作系统已保存的宽带连接名称。如果宿舍网口需要学校专用 Dr.COM 认证，可以添加「学校 Dr.COM 客户端」配置，并在官方窗口里开启记住密码和自动登录。学校提供的 Mac 客户端为 Intel 版，Apple 芯片 Mac 需使用 Rosetta。 [官方下载](https://selfmanager.gdut.edu.cn/Dr.COM/) · [厂商说明](https://doctorcom.com/detail/B3PpEdjN)
+
+Windows 离线时会检查所配置的 Dr.COM 的阻塞弹窗，有错误码时会一并记录。在「自动连接 → 重试参数 → Dr.COM 弹窗重启次数」可设为 1–99，默认 3 次。达到次数前会关闭弹窗，按重试间隔尝试在当前客户端重新拨号。达到次数后会退出并重新打开 Dr.COM，从头计数。如果同一个弹窗持续阻塞，或客户端的登录按钮持续无法使用，助手也会尝试重启，以恢复拨号。
 
 网关提供当前账号余额时，连接概览直接显示金额。其他情况可在应用内打开校园网自助服务并由学校页面处理登录。认证、开户续费、官方下载、校外访问和报障入口都可在「校园网服务」打开。 [官方余额与续费说明](https://nic.gdut.edu.cn/info/1009/1315.htm)
 

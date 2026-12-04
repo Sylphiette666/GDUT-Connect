@@ -11,7 +11,7 @@ export const campuses = Object.freeze({
 
 export const defaultSettings = Object.freeze({
   launchAtLogin: true, autoConnect: true, allowHiddenSSID: false,
-  retrySeconds: 5, maxRetrySeconds: 180,
+  retrySeconds: 5, maxRetrySeconds: 180, drcomPopupRestartCount: 3,
 });
 const idPattern = /^[a-f0-9-]{36}$/i;
 const category = (account) => account.mode === 'portal' ? 'wireless' : 'wired';
@@ -32,6 +32,7 @@ function settingsOf(input) {
     allowHiddenSSID: input?.allowHiddenSSID === true,
     retrySeconds,
     maxRetrySeconds: Math.max(retrySeconds, number('maxRetrySeconds', retrySeconds, 3600)),
+    drcomPopupRestartCount: number('drcomPopupRestartCount', 1, 99),
   };
 }
 

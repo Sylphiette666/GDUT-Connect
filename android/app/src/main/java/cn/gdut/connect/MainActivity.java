@@ -11,6 +11,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
+import android.database.sqlite.SQLiteException;
 import android.graphics.Canvas;
 import android.graphics.Bitmap;
 import android.graphics.Color;
@@ -274,6 +275,11 @@ public final class MainActivity extends Activity {
         monitorSwitch.setOnCheckedChangeListener((button, checked) -> toggleMonitor(checked));
         options.addView(monitorSwitch);
         options.addView(text("开机解锁后恢复监测，并持续重试到校园 Wi-Fi 的互联网可用。请允许通知与 Wi-Fi 识别所需的定位权限。", 13, MUTED, false));
+        addSpace(options, 8);
+        TextView vpnStartupTip = text("若想达到开机自动连接校园网，请关闭所有VPN的开机自启动！", 13, 0xFF573809, true);
+        vpnStartupTip.setBackground(rounded(0xEBFFF2D7, 14, 0x66D69A3A));
+        vpnStartupTip.setPadding(dp(12), dp(9), dp(12), dp(9));
+        options.addView(vpnStartupTip);
         addSpace(options, 10);
         options.addView(button("检查定位设置", false, this::requestLocation));
         addSpace(options, 10);
@@ -792,13 +798,43 @@ public final class MainActivity extends Activity {
     }
 
     private void showEvents() {
-        List<Store.Event> events = store.events();
+        showEvents(Long.MAX_VALUE);
+    }
+
+    private void showEvents(long before) {
+        int pageSize = 40;
+        boolean latest = before == Long.MAX_VALUE;
+        List<Store.Event> events = latest ? store.events() : java.util.Collections.emptyList();
+        RecoveryHistory history = RecoveryHistory.get(this);
+        List<RecoveryHistory.Round> rounds = java.util.Collections.emptyList();
+        boolean unavailable = false;
+        try {
+            rounds = history.rounds(before, pageSize + 1);
+        } catch (SQLiteException error) {
+            unavailable = true;
+        }
         ScrollView scroll = new ScrollView(this);
         LinearLayout body = stack();
         body.setPadding(dp(22), dp(8), dp(22), dp(8));
         scroll.addView(body);
         DateFormat format = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT);
-        if (events.isEmpty()) body.addView(text("尚无连接记录。", 14, MUTED, false));
+        if (unavailable) body.addView(text("暂时无法读取自动恢复记录。", 14, RED, false));
+        else if (rounds.isEmpty() && events.isEmpty()) body.addView(text("尚无连接记录。", 14, MUTED, false));
+        if (!rounds.isEmpty()) {
+            body.addView(heading("自动恢复"));
+            for (int index = 0; index < Math.min(pageSize, rounds.size()); index++) {
+                RecoveryHistory.Round round = rounds.get(index);
+                addSpace(body, 8);
+                body.addView(text(format.format(new Date(round.started)), 12, MUTED, false));
+                body.addView(button(recoveryState(round) + " · 重试 " + round.retries + " 次", false,
+                    () -> showRecovery(history, round.id, 0)));
+            }
+            addSpace(body, 14);
+        }
+        if (!events.isEmpty()) {
+            body.addView(heading("其他连接记录"));
+            addSpace(body, 8);
+        }
         for (Store.Event entry : events) {
             body.addView(text(format.format(new Date(entry.at)), 12, MUTED, false));
             body.addView(text(entry.detail, 14, INK, false));
@@ -806,11 +842,75 @@ public final class MainActivity extends Activity {
         }
         AlertDialog.Builder builder = new AlertDialog.Builder(this).setTitle("连接记录")
                 .setView(scroll).setPositiveButton("关闭", null);
-        if (!events.isEmpty()) builder.setNeutralButton("清空", (dialog, button) -> {
-            store.clearEvents();
-            toast("已清空连接记录。");
+        if (rounds.size() > pageSize) {
+            long olderThan = rounds.get(pageSize - 1).id;
+            builder.setNegativeButton("较早轮次", (dialog, button) -> showEvents(olderThan));
+        } else if (!latest) {
+            builder.setNegativeButton("返回最新", (dialog, button) -> showEvents());
+        }
+        if (!rounds.isEmpty() || !events.isEmpty() || unavailable) builder.setNeutralButton("清空", (dialog, button) -> {
+            try {
+                history.clear();
+                store.clearEvents();
+                toast("已清空连接记录。");
+            } catch (SQLiteException error) {
+                toast("暂时无法清空连接记录。");
+            }
         });
         builder.show();
+    }
+
+    private void showRecovery(RecoveryHistory history, long id, long first) {
+        int pageSize = 40;
+        RecoveryHistory.Round round;
+        List<RecoveryHistory.AttemptLog> attempts;
+        try {
+            round = history.round(id);
+            if (round == null) {
+                toast("此轮记录已清除。");
+                return;
+            }
+            int limit = (int) Math.min(pageSize + 1, Math.max(0, round.retries + 1 - first));
+            attempts = history.attempts(id, first, limit);
+        } catch (SQLiteException error) {
+            toast("暂时无法读取重试详情。");
+            return;
+        }
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout body = stack();
+        body.setPadding(dp(22), dp(8), dp(22), dp(8));
+        scroll.addView(body);
+        DateFormat date = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT);
+        body.addView(text(recoveryState(round) + " · 重试 " + round.retries + " 次", 16, INK, true));
+        body.addView(text("开始 · " + date.format(new Date(round.started)), 13, MUTED, false));
+        if (round.ended > 0) {
+            body.addView(text("结束 · " + date.format(new Date(round.ended)), 13, MUTED, false));
+            body.addView(text(round.detail, 14, INK, false));
+        }
+        for (int index = 0; index < Math.min(pageSize, attempts.size()); index++) {
+            RecoveryHistory.AttemptLog attempt = attempts.get(index);
+            String label = attempt.number == 0 ? "首次检查" : "第 " + attempt.number + " 次重试";
+            addSpace(body, 12);
+            body.addView(text(label + " · " + date.format(new Date(attempt.started)), 13, MUTED, true));
+            body.addView(text(attempt.detail, 14, INK, false));
+        }
+        if (attempts.isEmpty()) body.addView(text("此轮详情已清除。", 14, MUTED, false));
+        AlertDialog.Builder builder = new AlertDialog.Builder(this).setTitle("重试详情")
+            .setView(scroll).setPositiveButton("关闭", null);
+        if (first > 0) builder.setNegativeButton("上一页", (dialog, button) ->
+            showRecovery(history, id, Math.max(0, first - pageSize)));
+        if (attempts.size() > pageSize) builder.setNeutralButton("下一页", (dialog, button) ->
+            showRecovery(history, id, first + pageSize));
+        builder.show();
+    }
+
+    private static String recoveryState(RecoveryHistory.Round round) {
+        switch (round.state) {
+            case RecoveryHistory.VERIFIED: return "已验证联网";
+            case RecoveryHistory.BLOCKED: return "暂停待处理";
+            case RecoveryHistory.INTERRUPTED: return "已中断";
+            default: return "恢复中";
+        }
     }
 
     private void toggleMonitor(boolean enabled) {

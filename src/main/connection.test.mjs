@@ -16,15 +16,17 @@ function gatewayError(code, retryable) {
   return Object.assign(new Error(`fixture ${code}`), { code, retryable });
 }
 
-function fixture(t, { wifi = wireless, cable = drcom } = {}) {
+function fixture(t, { wifi = wireless, cable = drcom, drcomPopupRestartCount = 3 } = {}) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const calls = [];
+  const recoveries = [];
   const state = {
     online: false, link: true, wifiState: { state: 'offline' },
     login: async () => ({ state: 'online', username: wireless.username }),
     dial: async () => {},
+    windowsResults: [],
   };
-  const settings = { autoConnect: true, retrySeconds: 5, maxRetrySeconds: 10 };
+  const settings = { autoConnect: true, retrySeconds: 5, maxRetrySeconds: 10, drcomPopupRestartCount };
   const accounts = [wifi, cable].filter(Boolean).map((account) => ({ ...account }));
   const store = {
     view: () => ({ settings, accounts }),
@@ -43,13 +45,18 @@ function fixture(t, { wifi = wireless, cable = drcom } = {}) {
     },
   };
   const handoff = createOfficialClientHandoff({
-    platform: 'darwin',
-    async execute() {
+    platform: cable?.clientPath?.endsWith('.exe') ? 'win32' : 'darwin',
+    async execute(file, args, { env }) {
       calls.push('drcom:process');
+      if (state.windowsResults.length) {
+        const stdout = state.windowsResults.shift();
+        if (stdout.startsWith('retry:')) assert.equal(env.GDUT_DRCOM_RESTART, '1');
+        return { stdout };
+      }
       throw Object.assign(new Error('fixture process absent'), { code: 1 });
     },
     async openPath(path) {
-      assert.equal(path, drcom.clientPath);
+      assert.equal(path, cable.clientPath);
       calls.push('drcom:launch');
     },
   });
@@ -90,6 +97,7 @@ function fixture(t, { wifi = wireless, cable = drcom } = {}) {
       reset() { calls.push('drcom:reset'); handoff.reset(); },
     },
     reportFailure(error, mode) { calls.push(`failure:${mode}:${error.code}`); },
+    reportRecovery(event) { recoveries.push(event); },
     publish() {},
   });
   t.after(() => controller.stop());
@@ -100,7 +108,7 @@ function fixture(t, { wifi = wireless, cable = drcom } = {}) {
   }
 
   return {
-    controller, state, calls, store, tick,
+    controller, state, calls, store, tick, recoveries,
     count: (event) => calls.filter((call) => call === event).length,
     async boot() { controller.refresh(); await tick(0); },
   };
@@ -164,6 +172,9 @@ test('offline Wi-Fi retries with backoff until an Internet probe confirms recove
   await app.tick(10_000);
   assert.equal(app.count('wifi:login'), 3);
   assert.equal(app.controller.view().status.internet, 'verified');
+  assert.deepEqual(app.recoveries.map(({ status }) => status), ['retrying', 'retrying', 'retrying', 'online']);
+  assert.ok(app.recoveries.slice(0, 3).every(({ problems }) => problems.length === 1));
+  assert.equal(app.recoveries.at(-1).problems, undefined);
 });
 
 test('credential refusal pauses only the rejected mode, including across subsequent timer runs', async (t) => {
@@ -210,4 +221,28 @@ test('Dr.COM requires wired link and launches once across probes until an observ
   app.state.link = true;
   await app.tick(5_000);
   assert.equal(app.count('drcom:launch'), 2);
+});
+
+test('Windows Dr.COM recovers from repeated blocking popups until the internet returns', async (t) => {
+  const cable = { ...drcom, clientPath: 'C:\\Drcom\\DrUpdateClient\\DrMain.exe' };
+  const app = fixture(t, { wifi: null, cable, drcomPopupRestartCount: 1 });
+  app.state.windowsResults.push('present', 'retry:628', 'absent', 'retry:0', 'absent');
+  await app.boot();
+  await app.tick(5_000);
+  assert.equal(app.controller.view().status.kind, 'waiting');
+  assert.equal(app.count('drcom:launch'), 0);
+  await app.tick(10_000);
+  assert.equal(app.count('drcom:launch'), 1);
+  await app.tick(10_000);
+  await app.tick(10_000);
+  assert.equal(app.count('failure:drcom:drcom-popup'), 2);
+  assert.equal(app.count('drcom:launch'), 2);
+  app.state.online = true;
+  await app.tick(10_000);
+  assert.equal(app.controller.view().status.internet, 'verified');
+  assert.equal(app.count('drcom:launch'), 2);
+  const popupProblems = app.recoveries.flatMap(({ problems }) => problems ?? []).filter((problem) => problem.includes('弹窗重启阈值'));
+  assert.equal(popupProblems.length, 2);
+  assert.match(popupProblems[0], /628/);
+  assert.doesNotMatch(popupProblems[1], /\d{3}/);
 });

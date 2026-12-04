@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 const run = promisify(execFile);
 const macNetworkTool = '/usr/sbin/networksetup';
 const states = new Set(['connected', 'connecting', 'disconnecting', 'disconnected']);
-const temporaryRasErrors = new Set([600, 602, 650, 651, 668, 678, 679, 712, 718, 721]);
+const temporaryRasErrors = new Set([600, 602, 628, 629, 650, 651, 668, 678, 679, 712, 718, 721]);
 const temporaryPppCauses = new Set([8, 10, 15, 16]);
 
 // Native RAS state avoids interpreting localized rasdial console output. The

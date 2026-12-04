@@ -40,6 +40,7 @@ public final class MonitorService extends Service {
     private static final String CHANNEL = "gdut_monitor";
     private static final int NOTIFICATION_ID = 5731;
     private static final long ONLINE_CHECK_INTERVAL = 45_000;
+    private static final String VALIDATED_WIFI = "Android 已验证校园 Wi-Fi 可上网。";
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final List<Consumer<Status>> LISTENERS = new CopyOnWriteArrayList<>();
     private static volatile boolean paused;
@@ -111,6 +112,7 @@ public final class MonitorService extends Service {
     private final Map<Network, WifiLink> wifiLinks = new HashMap<>();
     private final ScheduledThreadPoolExecutor worker = new ScheduledThreadPoolExecutor(1);
     private Store store;
+    private RecoveryHistory history;
     private ConnectivityManager connectivity;
     private ConnectivityManager.NetworkCallback callback;
     private NotificationManager notifications;
@@ -150,6 +152,7 @@ public final class MonitorService extends Service {
     @Override public void onCreate() {
         super.onCreate();
         store = new Store(this);
+        history = RecoveryHistory.get(this);
         connectivity = getSystemService(ConnectivityManager.class);
         notifications = getSystemService(NotificationManager.class);
         notifications.createNotificationChannel(new NotificationChannel(CHANNEL, "校园网连接", NotificationManager.IMPORTANCE_LOW));
@@ -188,6 +191,9 @@ public final class MonitorService extends Service {
             wifiLinks.clear();
         }
         worker.shutdownNow();
+        if (!store.autoConnect() || store.active() == null || paused) {
+            history.finish(null, RecoveryHistory.INTERRUPTED, "自动连接监测已停止。");
+        }
         if (callback != null) connectivity.unregisterNetworkCallback(callback);
         DeviceSharing.get(this).setMonitoring(false);
         stopForeground(STOP_FOREGROUND_REMOVE);
@@ -298,6 +304,7 @@ public final class MonitorService extends Service {
         }
 
         Store.Profile profile = action == Action.SWITCH ? store.find(id) : store.active();
+        RecoveryHistory.Attempt recovery = null;
         long next = ONLINE_CHECK_INTERVAL;
         try {
             if (action == Action.SWITCH && profile == null) throw new IOException("此账号已移除。");
@@ -308,11 +315,15 @@ public final class MonitorService extends Service {
             }
             verifyCurrent(current);
             if (action == Action.CONNECT || action == Action.SWITCH) {
+                history.finish(null, RecoveryHistory.INTERRUPTED, "已改用手动连接。");
                 paused = false;
                 store.setBlockedReason(profile, null);
             }
             if (action == Action.SWITCH) store.select(profile.id);
-            if (action == Action.DISCONNECT) paused = true;
+            if (action == Action.DISCONNECT) {
+                history.finish(null, RecoveryHistory.INTERRUPTED, "已手动断开校园网。");
+                paused = true;
+            }
             if (action == Action.AUTO && (!store.autoConnect() || paused)) {
                 next = -1;
                 return;
@@ -320,6 +331,7 @@ public final class MonitorService extends Service {
 
             String blocked = store.blockedReason(profile.id);
             if (action == Action.AUTO && blocked != null) {
+                history.finish(profile, RecoveryHistory.BLOCKED, "需检查账号或连接设置。");
                 update(current, "error", blocked + " 已暂停此账号的自动认证。", null);
                 next = -1;
                 return;
@@ -327,9 +339,11 @@ public final class MonitorService extends Service {
             CampusLink link = campusLink(profile.campus);
             verifyCurrent(current);
             if (action == Action.AUTO && wifiValidated(link.network)) {
+                history.finish(profile, RecoveryHistory.VERIFIED, VALIDATED_WIFI);
                 reportValidated(current, profile, link);
                 return;
             }
+            if (action == Action.AUTO) recovery = beginRecovery(profile, current);
             update(current, "checking", "正在检查校内认证状态。", null, link.network);
             Portal.Result existing = Portal.status(link.network, link.address, profile.campus);
             verifyCurrent(current);
@@ -346,12 +360,12 @@ public final class MonitorService extends Service {
             if (existing.online && (Portal.sameAccount(profile.username, existing.username)
                     || observedAccountIsBlank(existing) && sameVerifiedProfile(profile, link))) {
                 rememberSession(profile, link, existing);
-                next = observeSession(current, link, "online", "学校认证服务已确认当前账号在线。", existing);
+                next = observeSession(current, link, "online", "学校认证服务已确认当前账号在线。", existing, recovery);
                 return;
             }
             forgetSession();
             if (existing.online && action != Action.SWITCH) {
-                next = observeSession(current, link, "external", "本机已认证。点击切换可改用所选账号。", null);
+                next = observeSession(current, link, "external", "本机已认证。点击切换可改用所选账号。", null, recovery);
                 return;
             }
             if (action == Action.CHECK) {
@@ -372,6 +386,7 @@ public final class MonitorService extends Service {
                 throw new Waiting("校园网络已切换，等待连接稳定。");
             }
             if (action == Action.AUTO && wifiValidated(confirmed.network)) {
+                history.result(recovery, RecoveryHistory.VERIFIED, VALIDATED_WIFI);
                 reportValidated(current, profile, confirmed);
                 return;
             }
@@ -386,12 +401,12 @@ public final class MonitorService extends Service {
             if (!online.online) throw new Waiting("学校认证服务尚未确认本机在线。");
             campusVerifiedNetwork = confirmed.network;
             if (!observedAccountIsBlank(online) && !Portal.sameAccount(profile.username, online.username)) {
-                next = observeSession(current, confirmed, "external", "本机校园网会话已变化。", null);
+                next = observeSession(current, confirmed, "external", "本机校园网会话已变化。", null, recovery);
                 return;
             }
             rememberSession(profile, confirmed, online);
             failures = 0;
-            next = observeSession(current, confirmed, "online", "学校认证服务已确认当前账号在线。", online);
+            next = observeSession(current, confirmed, "online", "学校认证服务已确认当前账号在线。", online, recovery);
         } catch (InterruptedException ignored) {
             Thread.currentThread().interrupt();
             next = -1;
@@ -400,18 +415,20 @@ public final class MonitorService extends Service {
                 update(current, "paused", "已暂停自动连接，目前没有可确认的校园 Wi-Fi。", null);
                 next = -1;
             } else {
-                next = failed(current, true, error.getMessage());
+                if (action == Action.AUTO && recovery == null) recovery = beginRecovery(profile, current);
+                next = failed(current, true, error.getMessage(), recovery);
             }
         } catch (Portal.PortalException error) {
             String detail = portalMessage(error.code);
             if (!error.retryable && !"cancelled".equals(error.code)) blockIfNeeded(action, profile, current, detail);
-            next = failed(current, error.retryable, detail);
+            next = failed(current, error.retryable, detail, recovery);
         } catch (Exception error) {
             // Store IOExceptions are fixed local messages, never response text.
             String detail = error instanceof IOException ? error.getMessage() : "校园网连接遇到错误，请重新检查设置。";
             blockIfNeeded(action, profile, current, detail);
-            next = failed(current, false, detail);
+            next = failed(current, false, detail, recovery);
         } finally {
+            history.result(recovery, RecoveryHistory.INTERRUPTED, "连接检查被中断。");
             finish(current, next);
         }
     }
@@ -445,18 +462,22 @@ public final class MonitorService extends Service {
     private void reportValidated(long current, Store.Profile profile, CampusLink link) {
         failures = 0;
         if (sameVerifiedProfile(profile, link) && link.network.equals(campusVerifiedNetwork)) {
-            update(current, "online", "学校已确认认证，Android 已验证校园 Wi-Fi 可上网。", verifiedResult, link.network);
+            update(current, "online", "学校已确认认证。" + VALIDATED_WIFI, verifiedResult, link.network);
         } else {
-            update(current, "internet", "Android 已验证校园 Wi-Fi 可上网。", null, link.network);
+            update(current, "internet", VALIDATED_WIFI, null, link.network);
         }
     }
 
-    private long observeSession(long current, CampusLink link, String kind, String detail, Portal.Result result) {
+    private long observeSession(long current, CampusLink link, String kind, String detail, Portal.Result result,
+                                RecoveryHistory.Attempt recovery) throws InterruptedException {
+        verifyCurrent(current);
         if (wifiValidated(link.network)) {
             failures = 0;
-            update(current, kind, detail + " Android 已验证校园 Wi-Fi 可上网。", result, link.network);
+            history.result(recovery, RecoveryHistory.VERIFIED, VALIDATED_WIFI);
+            update(current, kind, detail + " " + VALIDATED_WIFI, result, link.network);
             return ONLINE_CHECK_INTERVAL;
         }
+        history.result(recovery, RecoveryHistory.WAITING, "校方已确认本机认证，Android 尚未验证互联网。");
         if (!store.autoConnect() || paused) {
             update(current, kind, detail + " Android 尚未验证互联网。", result, link.network);
             return -1;
@@ -478,6 +499,13 @@ public final class MonitorService extends Service {
         if (Thread.currentThread().isInterrupted() || current != generation) throw new InterruptedException();
     }
 
+    private RecoveryHistory.Attempt beginRecovery(Store.Profile profile, long current) {
+        synchronized (lock) {
+            return profile != null && !destroyed && current == generation && store.autoConnect() && !paused
+                    && !Thread.currentThread().isInterrupted() ? history.begin(profile) : null;
+        }
+    }
+
     private void finish(long current, long next) {
         synchronized (lock) {
             if (destroyed || generation != current) return;
@@ -492,16 +520,16 @@ public final class MonitorService extends Service {
         }
     }
 
-    private long failed(long current, boolean retryable, String detail) {
+    private long failed(long current, boolean retryable, String detail, RecoveryHistory.Attempt recovery) {
         if (current != generation || Thread.currentThread().isInterrupted()) return -1;
         if (detail == null || detail.isEmpty()) detail = "校园网连接遇到错误。";
+        if (recovery == null) store.recordFailure(retryable ? "waiting" : "error", detail);
+        else history.result(recovery, retryable ? RecoveryHistory.WAITING : RecoveryHistory.BLOCKED, detail);
         if (retryable && store.autoConnect() && !paused) {
             long delay = retryDelay();
-            store.recordFailure("waiting", detail);
             update(current, "waiting", detail + " " + delay / 1000 + " 秒后重试。", null);
             return delay;
         }
-        store.recordFailure(retryable ? "waiting" : "error", detail);
         update(current, retryable ? "waiting" : "error", detail, null);
         return -1;
     }

@@ -80,6 +80,9 @@ public final class CampusLinksActivity extends Activity {
         header.addView(back);
         page.addView(header);
 
+        LinearLayout about = section(page, "关于本应用");
+        row(about, "软件使用声明", "了解校园网使用和数据处理方式", false, () -> LegalNotice.show(this));
+
         LinearLayout access = section(page, "校园网认证");
         link(access, "大学城 / 番禺", "校园内网认证 · 10.0.3.2", "http://10.0.3.2/");
         link(access, "东风路 / 龙洞", "校园内网认证 · 10.0.3.6", "http://10.0.3.6/");

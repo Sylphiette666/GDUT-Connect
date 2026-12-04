@@ -36,6 +36,7 @@ async function mac() {
   if (process.platform !== 'darwin') throw new Error('请在 macOS 上打包 DMG。');
   const [folder] = await packager({
     ...common,
+    tmpdir: join(staging, 'mac-build'),
     platform: 'darwin',
     arch: 'universal',
     appBundleId: 'cn.gdut.connect',
@@ -60,6 +61,7 @@ async function mac() {
 async function windows() {
   const folders = await packager({
     ...common,
+    tmpdir: join(staging, 'windows-build'),
     platform: 'win32',
     arch: ['x64', 'arm64'],
     win32metadata: { ProductName: '广工校园网助手', FileDescription: '广工校园网助手' },

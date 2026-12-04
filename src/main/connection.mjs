@@ -1,15 +1,18 @@
+import { describeFailure } from './failure-log.mjs';
+
 const initialStatus = { kind: 'idle', detail: '正在准备连接。', checkedAt: null, balanceCny: null, internet: 'unknown', accountId: null };
 const monitorDelay = 30_000;
 const isWireless = ({ mode }) => mode === 'portal';
-const waitingCodes = new Set(['waiting', 'unavailable', 'network-changed', 'busy', 'unconfirmed']);
+const waitingCodes = new Set(['waiting', 'unavailable', 'network-changed', 'busy', 'unconfirmed', 'drcom-popup', 'drcom-stalled']);
+const localRecoveryMessages = new Set(['waiting', 'drcom-popup', 'drcom-stalled']);
 
 function waiting(message) {
   return Object.assign(new Error(message), { code: 'waiting', retryable: true });
 }
 
 export class ConnectionController {
-  constructor({ store, portal, dial, network, wiredLink, officialClient, internet, publish, reportFailure = () => {} }) {
-    Object.assign(this, { store, portal, dial, network, wiredLink, officialClient, internet, publish, reportFailure });
+  constructor({ store, portal, dial, network, wiredLink, officialClient, internet, publish, reportFailure = () => {}, reportRecovery = () => {} }) {
+    Object.assign(this, { store, portal, dial, network, wiredLink, officialClient, internet, publish, reportFailure, reportRecovery });
     this.status = initialStatus;
     this.history = [];
     this.running = false;
@@ -46,11 +49,14 @@ export class ConnectionController {
     }
     clearTimeout(this.timer);
     if (!this.#candidates().length) {
+      this.reportRecovery({ status: 'stopped' });
       this.#set('unconfigured', '添加 gdut 无线账号或有线拨号配置。');
     } else if (this.paused) {
       this.#set('paused', '已暂停本次运行的自动连接。');
     } else if (this.store.view().settings.autoConnect) {
       this.#schedule(0);
+    } else {
+      this.reportRecovery({ status: 'stopped' });
     }
   }
 
@@ -59,6 +65,7 @@ export class ConnectionController {
       const result = await fn();
       this.failures = 0;
       this.blocked.clear();
+      if (!this.store.view().settings.autoConnect || !this.#candidates().length) this.reportRecovery({ status: 'stopped' });
       if (!this.#candidates().length) {
         this.#set('unconfigured', '添加 gdut 无线账号或有线拨号配置。');
       } else if (!this.paused) {
@@ -91,6 +98,7 @@ export class ConnectionController {
         }
       }
       await this.store.setActive(id);
+      if (previous?.id !== id) this.reportRecovery({ status: 'stopped' });
       await this.#resume(this.store.find(id));
       if (!isWireless(next)) {
         await this.#recover(signal);
@@ -100,6 +108,7 @@ export class ConnectionController {
       try {
         const result = await this.#attempt(next, signal, true);
         if (await this.#online(signal)) {
+          this.reportRecovery({ status: 'online' });
           this.#set('online', '已通过 gdut 无线接入互联网。', { ...result, internet: 'verified', accountId: id });
         } else {
           this.#set('waiting', result.detail, { ...result, internet: 'unavailable', accountId: id });
@@ -116,6 +125,7 @@ export class ConnectionController {
   disconnect() {
     return this.#exclusive(async (signal) => {
       this.paused = true;
+      this.reportRecovery({ status: 'paused' });
       const connection = this.status.accountId ? this.store.find(this.status.accountId) : null;
       if (connection) {
         this.#set('checking', '正在断开本机连接。');
@@ -163,7 +173,7 @@ export class ConnectionController {
     clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       if (this.running || this.paused || this.stopped || !this.store.view().settings.autoConnect) return;
-      void this.#exclusive((signal) => this.#recover(signal)).catch(() => {});
+      void this.#exclusive((signal) => this.#recover(signal, true)).catch(() => {});
     }, delay);
   }
 
@@ -200,7 +210,7 @@ export class ConnectionController {
     return verified;
   }
 
-  async #recover(signal) {
+  async #recover(signal, automatic = false) {
     const accounts = this.#candidates();
     if (!accounts.length) {
       this.#set('unconfigured', '添加 gdut 无线账号或有线拨号配置。');
@@ -212,6 +222,7 @@ export class ConnectionController {
     if (await this.#online(signal)) {
       this.failures = 0;
       const info = await this.#readOnlineWireless(accounts.find(isWireless), signal);
+      this.reportRecovery({ status: 'online' });
       this.#set('online', '互联网已连通，持续监测断线。', { ...info, internet: 'verified' });
       return;
     }
@@ -221,6 +232,8 @@ export class ConnectionController {
     }
 
     const outcomes = [];
+    const problems = [];
+    const connected = () => this.reportRecovery({ status: 'online', problems: automatic ? problems : undefined });
     for (const account of accounts) {
       if (account.authHold || this.blocked.has(account.id)) {
         outcomes.push({ kind: 'error', detail: this.blocked.get(account.id) ?? `${account.label} 上次认证被拒绝，请核对凭据后重试。` });
@@ -231,8 +244,11 @@ export class ConnectionController {
         result = await this.#attempt(account, signal);
       } catch (error) {
         outcomes.push(await this.#failure(account, error, signal));
+        problems.push(localRecoveryMessages.has(error.code) || (account.mode === 'pppoe' && error.code === 'unavailable')
+          ? error.message : describeFailure(error, account.mode));
         if (account !== accounts.at(-1) && await this.#online(signal)) {
           this.failures = 0;
+          connected();
           this.#set('online', '互联网已连通，持续监测断线。', { internet: 'verified' });
           return;
         }
@@ -240,6 +256,7 @@ export class ConnectionController {
       }
       if (await this.#online(signal)) {
         this.failures = 0;
+        connected();
         const details = {
           portal: '已通过 gdut 无线接入互联网。',
           drcom: '启动 Dr.COM 后已确认互联网连通。',
@@ -248,9 +265,14 @@ export class ConnectionController {
         this.#set('online', details[account.mode], { ...result, internet: 'verified', accountId: account.id });
         return;
       }
+      problems.push(result.detail);
       outcomes.push({ ...result, kind: 'waiting', accountId: account.id, pending: true, retryable: true });
     }
 
+    if (automatic) {
+      this.reportRecovery({ status: outcomes.some(({ retryable }) => retryable) ? 'retrying' : 'stopped',
+        problems: problems.length ? problems : undefined });
+    }
     const usefulAttempt = outcomes.some((outcome) => outcome.retryable && !outcome.noLink);
     this.failures = usefulAttempt ? this.failures + 1 : 0;
     const best = outcomes.find((result) => result.pending) ?? outcomes.find((result) => result.kind === 'error') ?? outcomes[0];
@@ -299,7 +321,10 @@ export class ConnectionController {
       }
       this.hadWiredLink = true;
       if (account.mode === 'drcom') {
-        const state = await this.officialClient.open(account.clientPath, { signal });
+        const popupRestartCount = this.store.view().settings.drcomPopupRestartCount;
+        const state = await this.officialClient.open(account.clientPath, { signal, popupRestartCount });
+        if (state === 'waiting-for-login') return { detail: '弹窗已关闭，正在等待 Dr.COM 的登录按钮。' };
+        if (state === 'redialed') return { detail: '已请 Dr.COM 重新拨号，正在检查互联网连接。' };
         return { detail: state === 'opened'
           ? '已启动 Dr.COM，正在等待官方客户端完成拨号。'
           : '等待 Dr.COM 完成拨号，助手会持续检查互联网连接。' };
