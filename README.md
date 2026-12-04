@@ -2,6 +2,21 @@
 
 面向广东工业大学校园网的独立第三方工具，提供桌面和 Android 版本。已构建的安装包在 `dist/`。 [软件使用声明](DISCLAIMER.md)
 
+## 界面预览
+
+macOS 版 v1.1.2 的连接概览，可在这里添加账号、检查连接和查看校园网余额。
+
+![桌面端连接概览，显示添加账号、连接状态和校园网余额入口](docs/screenshots/desktop-overview.webp)
+
+<details>
+<summary>查看自动连接设置</summary>
+
+![桌面端自动连接设置，显示开机自启动、无线和有线恢复配置及重试间隔](docs/screenshots/desktop-auto-connect.webp)
+
+</details>
+
+## 安装
+
 | 平台 | 安装包 | 使用方式 |
 | --- | --- | --- |
 | macOS 13 及以上 | `GDUTConnect-1.1.2-macOS.dmg` | 打开磁盘映像，将应用拖进「应用程序」。适用于 Apple 芯片和 Intel Mac。 |
