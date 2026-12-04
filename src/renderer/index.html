@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:;">
+  <title>广工校园网助手</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="window-backdrop" aria-hidden="true"></div>
+  <img id="wallpaper-image" alt="" hidden>
+  <div class="window-drag" aria-hidden="true"></div>
+  <div class="window-controls" aria-label="窗口控制" hidden>
+    <button data-action="minimize" aria-label="最小化"><i data-icon="minus"></i></button>
+    <button data-action="maximize" aria-label="切换最大化"><i data-icon="square"></i></button>
+    <button data-action="close-window" aria-label="关闭窗口"><i data-icon="close"></i></button>
+  </div>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="brand"><img src="../../assets/app.png" alt=""><div><strong>广工校园网</strong><span>GDUT Connect</span></div></div>
+      <nav aria-label="功能">
+        <button data-page="overview" aria-current="page"><i data-icon="wifi"></i>连接概览</button>
+        <button data-page="accounts"><i data-icon="user"></i>账号管理</button>
+        <button data-page="campus-links"><i data-icon="link"></i>校园网服务</button>
+        <button data-page="devices"><i data-icon="devices"></i>设备状态</button>
+        <button data-page="settings"><i data-icon="settings"></i>自动连接</button>
+        <button data-page="appearance"><i data-icon="appearance"></i>外观</button>
+        <button data-page="logs"><i data-icon="log"></i>失败日志</button>
+      </nav>
+      <div class="sidebar-foot"><i data-icon="lock"></i>数据保存在此设备</div>
+    </aside>
+    <main class="main">
+      <section id="overview" class="page">
+        <header><div><h1>连接概览</h1><p>开机后检查互联网，断线时恢复 gdut 无线或有线拨号。</p></div><button class="button soft" data-action="balance"><i data-icon="wallet"></i>查看余额</button></header>
+        <article class="glass hero">
+          <div class="hero-contents">
+            <span class="status-pill" id="status-pill"><b></b><span id="status-label">正在准备</span></span>
+            <h2 id="hero-title">校园网连接</h2>
+            <p id="status-detail" role="status"></p>
+            <div class="actions">
+              <button id="primary" class="button primary" data-action="connect"><i data-icon="power"></i><span>检查并连接</span></button>
+              <button id="disconnect" class="button soft" data-action="disconnect" hidden>暂停恢复</button>
+            </div>
+          </div>
+          <div class="orb" aria-hidden="true"><div class="orbit outer"></div><div class="orbit middle"></div><div class="orbit inner"></div><div class="orb-center"><i data-icon="wifi"></i></div><b></b><em></em></div>
+        </article>
+        <div class="overview-grid">
+          <article class="glass small-card">
+            <div class="card-heading"><span class="glyph lavender"><i data-icon="user"></i></span><h3>当前账号</h3></div>
+            <strong class="value" id="active-label">未添加账号</strong>
+            <p id="active-subtitle">可添加无线账号或系统拨号连接</p>
+            <button id="manage-button" class="text-button" data-page="accounts">管理账号 <i data-icon="arrow"></i></button>
+          </article>
+          <article class="glass small-card">
+            <div class="card-heading"><span class="glyph blue"><i data-icon="wallet"></i></span><h3>校园网余额</h3></div>
+            <strong class="value" id="balance-value">—</strong>
+            <p id="balance-caption">学校自助服务可查询余额</p>
+            <button class="text-button" data-action="balance">打开自助服务 <i data-icon="arrow"></i></button>
+          </article>
+        </div>
+        <div class="foot-row"><span id="checked-at"></span><button id="open-portal" class="text-button" data-action="portal" hidden>打开学校认证页 <i data-icon="external"></i></button></div>
+      </section>
+
+      <section id="accounts" class="page" hidden>
+        <header><div><h1>账号管理</h1><p>为不同校园网账号或有线接入保存连接配置。</p></div><button class="button primary" data-action="add"><i data-icon="plus"></i>添加账号</button></header>
+        <div id="account-list" class="account-list"></div>
+      </section>
+
+      <section id="campus-links" class="page" hidden>
+        <header><div><h1>校园网服务</h1><p>广东工业大学的认证、缴费、下载和报障入口。</p></div></header>
+        <div id="campus-link-list"></div>
+      </section>
+
+      <section id="devices" class="page" hidden>
+        <header><div><h1>设备状态</h1><p>与同一局域网内已配对的设备共享连接状态。</p></div></header>
+        <form id="peer-form" class="glass settings-group retry-group">
+          <label for="peer-code">设备配对码</label>
+          <div class="pair-fields"><input id="peer-code" name="code" spellcheck="false" autocomplete="off" autocapitalize="off" maxlength="43" placeholder="输入另一台设备的配对码"><button class="button primary" type="submit">加入</button><button class="button soft" type="button" data-action="new-group">创建配对码</button></div>
+          <div class="pair-active" hidden><strong id="peer-code-display"></strong><div class="actions"><button class="button soft" type="button" data-action="copy-code">复制配对码</button><button class="button soft" type="button" data-action="leave-group">退出共享</button></div></div>
+          <p id="peer-help">设备只交换联网和错误状态。校网隔离或防火墙可能阻止设备互访。</p>
+        </form>
+        <div id="device-list" class="glass log-list"></div>
+      </section>
+
+      <section id="settings" class="page" hidden>
+        <header><div><h1>自动连接</h1><p>选择启动方式和遇到临时故障时的重试节奏。</p></div></header>
+        <form id="settings-form">
+          <article class="glass settings-group">
+            <label class="setting-line"><span><strong>开机自启动</strong><small>登录系统后在菜单栏或托盘运行</small></span><input type="checkbox" name="launchAtLogin" class="switch"></label>
+            <p id="startup-issue" class="error" hidden></p>
+            <label class="setting-line"><span><strong>离线时自动恢复</strong><small>检测到 gdut Wi-Fi 时认证。检测到有线连接时可启动 Dr.COM 或拨号。</small></span><input type="checkbox" name="autoConnect" class="switch"></label>
+            <label class="setting-line"><span><strong>Wi-Fi 名称不可见时检查网关</strong><small>仅在确定身处可信校园网时开启，HTTP 无法验证网关身份</small></span><input type="checkbox" name="allowHiddenSSID" class="switch"></label>
+          </article>
+          <article class="glass settings-group retry-group">
+            <h3>离线恢复配置</h3>
+            <div class="setting-line"><strong>gdut 无线</strong><span id="wireless-recovery"></span></div>
+            <div class="setting-line"><strong>有线拨号</strong><span id="wired-recovery"></span></div>
+            <button class="text-button" type="button" data-page="accounts">管理连接配置 <i data-icon="arrow"></i></button>
+          </article>
+          <article class="glass settings-group retry-group">
+            <h3>重试参数</h3>
+            <div class="retry-grid">
+              <label>首次等待（秒）<input name="retrySeconds" type="number" min="1" max="300" required></label>
+              <label>最长等待（秒）<input name="maxRetrySeconds" type="number" min="1" max="3600" required></label>
+            </div>
+            <p>临时故障会持续重试，每次等待翻倍，直到达到最长间隔。账号密码被拒绝时暂停该配置。</p>
+          </article>
+          <div class="settings-actions"><button class="button primary" type="submit">保存设置</button></div>
+        </form>
+      </section>
+
+      <section id="appearance" class="page" hidden>
+        <header><div><h1>外观</h1><p>调节窗口玻璃和本机壁纸。</p></div></header>
+        <form id="appearance-form">
+          <article class="glass settings-group appearance-box">
+            <label class="appearance-range"><span><strong>窗口底色不透明度</strong><output id="opacity-value">0%</output></span><input name="opacity" type="range" min="0" max="100" value="0"></label>
+            <label class="setting-line tone-line"><span><strong>文字配色</strong></span><select name="tone"><option value="auto">跟随系统</option><option value="light">浅色文字</option><option value="dark">深色文字</option></select></label>
+          </article>
+          <article class="glass settings-group appearance-box">
+            <div class="setting-line"><span><strong>应用壁纸</strong><small id="wallpaper-label">保持透明，显示窗口后方内容</small></span><span class="actions"><button class="button soft" type="button" data-action="choose-wallpaper">选择图片</button><button class="button soft" id="clear-wallpaper" type="button" data-action="clear-wallpaper" hidden>移除壁纸</button></span></div>
+            <label class="appearance-range" id="wallpaper-range"><span><strong>壁纸不透明度</strong><output id="wallpaper-opacity-value">100%</output></span><input name="wallpaperOpacity" type="range" min="0" max="100" value="100"></label>
+            <label class="setting-line tone-line"><span><strong>显示方式</strong></span><select name="fit"><option value="cover">铺满窗口</option><option value="contain">显示完整图片</option></select></label>
+          </article>
+          <div class="settings-actions"><button class="button soft" type="button" data-action="reset-appearance">恢复默认</button></div>
+        </form>
+      </section>
+
+      <section id="logs" class="page" hidden>
+        <header><div><h1>失败日志</h1><p>认证和拨号失败会记录在此设备。</p></div><button id="clear-log" class="button soft" data-action="clear-log"><i data-icon="trash"></i>清空日志</button></header>
+        <div class="glass log-list" id="log-list"></div>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="account-dialog">
+    <form id="account-form">
+      <div class="dialog-heading"><h2 id="dialog-title">添加账号</h2><button class="icon-button" type="button" data-action="close-dialog" aria-label="关闭"><i data-icon="close"></i></button></div>
+      <label>连接方式<select name="mode"><option value="portal">无线校园网</option><option value="pppoe">系统 PPPoE 拨号</option><option value="drcom">学校 Dr.COM 客户端</option></select></label>
+      <label>备注<input name="label" maxlength="32" placeholder="例如 我的校园网" required></label>
+      <div id="portal-fields">
+        <label>校区<select name="campus"><option value="university-town">大学城</option><option value="panyu">番禺</option><option value="dongfeng">东风路</option><option value="longdong">龙洞</option></select></label>
+        <label>学号或工号<input name="username" maxlength="100" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
+        <label>密码<input name="password" type="password" maxlength="256" autocomplete="new-password"></label>
+        <label class="consent"><input name="consent" type="checkbox"><span>我了解学校无线网关使用 HTTP，愿意在可信的校园 Wi-Fi 上自动认证。</span></label>
+        <div class="agreement" hidden><label class="consent"><input name="agreementAccepted" type="checkbox"><span>我已阅读并接受学校门户的免责声明。</span></label><button type="button" class="text-button" data-action="agreement">查看免责声明 <i data-icon="external"></i></button></div>
+      </div>
+      <div id="pppoe-fields" hidden>
+        <label>系统宽带连接名称<input name="profile" maxlength="255" placeholder="填写系统中已保存的连接名称"></label>
+        <p class="hint">先在系统网络设置创建 PPPoE 连接并保存凭据。需要学校专用认证的网口请选择 Dr.COM。</p>
+      </div>
+      <div id="drcom-fields" hidden>
+        <label>客户端路径<input name="clientPath" readonly placeholder="选择已安装的学校客户端"></label>
+        <div class="actions"><button class="button soft" type="button" data-action="choose-drcom">选择客户端</button><button class="text-button" type="button" data-action="download">学校客户端下载 <i data-icon="external"></i></button></div>
+        <p class="hint">先在 Dr.COM 内保存密码并开启自动登录。检测到有线但还不能上网时，助手会打开它并持续检查互联网状态。</p>
+      </div>
+      <p id="dialog-error" class="error" role="alert" hidden></p>
+      <div class="dialog-actions"><button class="button soft" type="button" data-action="close-dialog">取消</button><button id="save-account" class="button primary" type="submit">保存账号</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="confirm-dialog">
+    <div class="dialog-heading"><h2 id="confirm-title"></h2></div>
+    <p id="confirm-detail"></p>
+    <div class="dialog-actions"><button class="button soft" data-action="cancel-confirm">取消</button><button class="button primary" data-action="accept-confirm">继续</button></div>
+  </dialog>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <script src="app.js" type="module"></script>
+</body>
+</html>
