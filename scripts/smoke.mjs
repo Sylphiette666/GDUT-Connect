@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,6 +14,15 @@ const app = await electron.launch({
   timeout: 25_000,
 });
 try {
+  if (executablePath) {
+    const encryptedFixture = createHash('sha256').update('local smoke credential fixture').digest('base64');
+    await app.evaluate(({ safeStorage }, fixture) => {
+      // A newly ad-hoc-signed copy can request a real macOS Keychain approval.
+      // The package smoke test exercises IPC with an isolated substitute.
+      safeStorage.isAsyncEncryptionAvailable = async () => true;
+      safeStorage.encryptStringAsync = async () => Buffer.from(fixture, 'base64');
+    }, encryptedFixture);
+  }
   const window = await app.firstWindow();
   await window.getByText('还没有保存的连接配置。').count();
   await window.getByRole('button', { name: '自动连接' }).click();
